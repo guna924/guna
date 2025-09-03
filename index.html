@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>6G Connectivity — Single-file Dashboard</title>
+  <!-- External libs (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa7bf;--accent:#00d4ff;--glass:rgba(255,255,255,0.03)}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,'Helvetica Neue',Arial}
+    body{background:linear-gradient(180deg,#071228 0%, #041124 100%);color:#e6eef8;padding:18px}
+    header{display:flex;gap:16px;align-items:center;margin-bottom:14px}
+    h1{margin:0;font-size:20px}
+    .subtitle{color:var(--muted);font-size:13px}
+    .grid{display:grid;grid-template-columns:360px 1fr;gap:16px}
+    .panel{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .small-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+    .kpi{background:var(--glass);border-radius:10px;padding:10px}
+    .kpi h3{margin:0;font-size:13px}
+    .kpi .value{font-weight:700;font-size:18px;margin-top:6px}
+    .chart-wrap{height:220px}
+    #map{height:220px;border-radius:10px;overflow:hidden}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{padding:8px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.03)}
+    .muted{color:var(--muted);font-size:12px}
+    .controls{display:flex;gap:8px;margin-top:10px}
+    .btn{background:linear-gradient(180deg,#0b2a3a,#07202b);border:1px solid rgba(255,255,255,0.04);padding:8px 10px;border-radius:8px;color:#cfeefa;cursor:pointer}
+    footer{margin-top:12px;color:var(--muted);font-size:12px}
+    .pill{display:inline-block;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.02);font-size:12px}
+    .ai-suggest{background:linear-gradient(90deg, rgba(0,212,255,0.06), rgba(0,212,255,0.02));padding:10px;border-radius:10px}
+    @media(max-width:900px){.grid{grid-template-columns:1fr} .panel{padding:12px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>6G Connectivity Dashboard</h1>
+      <div class="subtitle">Realtime simulation of 6G KPIs — throughput, latency, terahertz spectrum, energy & availability</div>
+    </div>
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+      <div class="pill">Mode: Simulation</div>
+      <div class="pill" id="timeNow">—</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- left column: controls + KPIs -->
+    <div>
+      <div class="panel">
+        <h3 style="margin-top:0">Network Overview</h3>
+        <div class="small-grid" style="margin-top:10px">
+          <div class="kpi">
+            <h3>Latency</h3>
+            <div class="value" id="k-lat">0.10 ms</div>
+            <div class="muted">target µs–ms range</div>
+          </div>
+          <div class="kpi">
+            <h3>Peak Throughput</h3>
+            <div class="value" id="k-throughput">500 Gbps</div>
+            <div class="muted">aggregate cell / backbone</div>
+          </div>
+          <div class="kpi">
+            <h3>Availability</h3>
+            <div class="value" id="k-availability">99.999%</div>
+            <div class="muted">service-level</div>
+          </div>
+          <div class="kpi">
+            <h3>Energy per bit</h3>
+            <div class="value" id="k-energy">1 pJ/bit</div>
+            <div class="muted">efficiency target</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="muted">Select scenario</label>
+          <div class="controls">
+            <select id="scenario" class="btn" style="padding:8px;border-radius:8px;background:transparent">
+              <option value="urban">Dense Urban XR</option>
+              <option value="industrial">Industrial Automation</option>
+              <option value="rural">Rural Backhaul</option>
+              <option value="vehicular">V2X Mobility</option>
+            </select>
+            <button class="btn" id="btn-run">Run</button>
+            <button class="btn" id="btn-export">Export CSV</button>
+          </div>
+        </div>
+
+        <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)" />
+        <h4 style="margin:0">Spectrum & Terahertz View</h4>
+        <div class="chart-wrap" style="margin-top:8px"><canvas id="chartSpectrum"></canvas></div>
+
+        <div style="margin-top:10px" class="ai-suggest">
+          <strong>AI Suggestion</strong>
+          <div id="ai-sugg" class="muted" style="margin-top:6px">Optimise beam scheduling and edge cache placement to cut tail latency.</div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h3>Edge Map</h3>
+        <div id="map"></div>
+        <div class="muted" style="margin-top:8px">Nodes: edge datacenters, small cells, THz transmitters</div>
+      </div>
+    </div>
+
+    <!-- right column: charts + tables -->
+    <div>
+      <div class="panel">
+        <h3 style="margin-top:0">Realtime KPIs</h3>
+        <div style="display:flex;gap:12px;margin-top:10px">
+          <div style="flex:1">
+            <div class="chart-wrap"><canvas id="chartLatency"></canvas></div>
+            <div class="muted" style="margin-top:6px">Latency (µs-ms over last minute)</div>
+          </div>
+          <div style="width:320px">
+            <div class="chart-wrap"><canvas id="chartTraffic"></canvas></div>
+            <div class="muted" style="margin-top:6px">Traffic mix: XR / IoT / Backhaul</div>
+          </div>
+        </div>
+
+        <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)" />
+        <h4 style="margin:0">Connected Device Snapshot</h4>
+        <div style="margin-top:10px">
+          <table>
+            <thead><tr><th>ID</th><th>Type</th><th>Link</th><th>Latency</th></tr></thead>
+            <tbody id="deviceTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h3 style="margin-top:0">Actions & Logs</h3>
+        <div style="height:160px;overflow:auto;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px" id="logs"></div>
+      </div>
+
+      <footer>
+        Visual dashboard for 6G KPIs (simulation). Built-in scenarios are inspired by current 6G research targets: sub-millisecond latency, terabit throughput, terahertz spectrum and AI-native control. 
+      </footer>
+    </div>
+  </div>
+
+<script>
+// --- Utilities ---
+const nowEl = document.getElementById('timeNow');
+function updateClock(){ const d=new Date(); nowEl.textContent=d.toLocaleString(); }
+setInterval(updateClock,1000); updateClock();
+
+// --- Synthetic data generator ---
+function rand(min,max){return Math.random()*(max-min)+min}
+
+function scenarioParams(name){
+  switch(name){
+    case 'urban': return {lat:0.15, throughput:[200,1200], latency:[0.05,0.4], availability:99.999, energy:1};
+    case 'industrial': return {lat:0.03, throughput:[50,400], latency:[0.02,0.1], availability:99.9999, energy:0.8};
+    case 'rural': return {lat:0.5, throughput:[10,200], latency:[0.2,2.0], availability:99.99, energy:5};
+    case 'vehicular': return {lat:0.08, throughput:[50,800], latency:[0.03,0.5], availability:99.995, energy:2};
+    default: return {lat:0.1, throughput:[100,500], latency:[0.05,0.5], availability:99.99, energy:1};
+  }
+}
+
+// --- Charts ---
+const spectrumCtx = document.getElementById('chartSpectrum');
+const sChart = new Chart(spectrumCtx, {
+  type:'bar',data:{labels:['Sub-6GHz','mmWave','Sub-THz','THz-band'],datasets:[{label:'Allocated MHz',data:[200,1200,800,120],backgroundColor:'rgba(0,212,255,0.18)',borderColor:'rgba(0,212,255,0.6)',borderWidth:1}]},options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}
+});
+
+const latCtx = document.getElementById('chartLatency');
+const latChart = new Chart(latCtx,{type:'line',data:{labels:[],datasets:[{label:'Latency (ms)',data:[],fill:true, tension:0.3}]},options:{animation:false,plugins:{legend:{display:false}},scales:{y:{min:0}}}});
+
+const trafCtx = document.getElementById('chartTraffic');
+const trafChart = new Chart(trafCtx,{type:'doughnut',data:{labels:['XR','IoT','Backhaul'],datasets:[{data:[60,25,15]}]},options:{plugins:{legend:{position:'bottom'}}}});
+
+// --- Map ---
+const map = L.map('map',{zoomControl:false}).setView([37.7749,-122.4194],12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+const nodes = [
+  {name:'Edge-A',lat:37.78,lon:-122.42},
+  {name:'Edge-B',lat:37.76,lon:-122.44},
+  {name:'THz-Node',lat:37.77,lon:-122.41},
+];
+nodes.forEach(n=>L.circleMarker([n.lat,n.lon],{radius:8}).addTo(map).bindPopup(n.name));
+
+// --- Devices table ---
+function populateDevices(){
+  const tbody = document.getElementById('deviceTable'); tbody.innerHTML='';
+  for(let i=1;i<=8;i++){const lt=(Math.random()*1.5).toFixed(3)+' ms';
+    const row=document.createElement('tr'); row.innerHTML=`<td>dev-${i}</td><td>${['XR Headset','AGV','Sensor','Vehicle'][i%4]}</td><td>5G/6G-sim</td><td>${lt}</td>`;
+    tbody.appendChild(row);
+  }
+}
+
+populateDevices();
+
+// --- Logs ---
+function log(msg){ const el=document.getElementById('logs'); const t=new Date().toLocaleTimeString(); el.innerHTML=`<div>[${t}] ${msg}</div>`+el.innerHTML; }
+log('Dashboard initialized');
+
+// --- Simulation loop ---
+let currentScenario = 'urban';
+function step(){
+  const p = scenarioParams(currentScenario);
+  // latency time series
+  const l = rand(p.lat*p.lat*0.5*1000, p.lat*1000); // synthetic ms-ish
+  // throughput
+  const tp = Math.round(rand(p.throughput[0], p.throughput[1]));
+  // update KPIs
+  document.getElementById('k-lat').textContent=(l.toFixed(3)) + ' ms';
+  document.getElementById('k-throughput').textContent=(tp) + ' Gbps';
+  document.getElementById('k-availability').textContent=p.availability + '%';
+  document.getElementById('k-energy').textContent=p.energy + ' pJ/bit';
+  // update charts
+  const tlabel = new Date().toLocaleTimeString();
+  latChart.data.labels.push(tlabel); latChart.data.datasets[0].data.push(l);
+  if(latChart.data.labels.length>30){latChart.data.labels.shift(); latChart.data.datasets[0].data.shift();}
+  latChart.options.scales = latChart.options.scales || {};
+  latChart.update();
+  // traffic mix (simple)
+  const xr = Math.max(10, Math.min(90, Math.round((tp/ (p.throughput[1]||1000))*100))); const iot= Math.round(rand(5,40)); const back = Math.max(5,100-xr-iot); trafChart.data.datasets[0].data=[xr,iot,back]; trafChart.update();
+  // AI suggestion change
+  const suggestions = [
+    'Shift edge cache closer to XR hotspots',
+    'Apply THz beam steering to reduce interference',
+    'Increase MAC scheduling priority for haptic traffic',
+    'Offload compute to micro-edge during congestion'
+  ]; document.getElementById('ai-sugg').textContent=suggestions[Math.floor(Math.random()*suggestions.length)];
+  log(`Scenario ${currentScenario}: latency ${l.toFixed(3)} ms, throughput ${tp} Gbps`);
+}
+
+// run every 2s
+let simInterval = null;
+function runSim(){ if(simInterval) clearInterval(simInterval); simInterval=setInterval(step,2000); step(); }
+
+// buttons
+document.getElementById('btn-run').addEventListener('click',()=>{currentScenario=document.getElementById('scenario').value; log('Switched scenario to '+currentScenario); populateDevices(); runSim();});
+
+document.getElementById('btn-export').addEventListener('click',()=>{
+  // export current latency timeseries to CSV
+  const labels = latChart.data.labels; const data = latChart.data.datasets[0].data;
+  let csv = 'time,latency_ms\n'; for(let i=0;i<labels.length;i++) csv += `${labels[i]},${data[i]}\n`;
+  const blob = new Blob([csv],{type:'text/csv'}); const url = URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download='latency_timeseries.csv'; a.click(); URL.revokeObjectURL(url);
+  log('Exported timeseries CSV');
+});
+
+// start default
+runSim();
+
+</script>
+</body>
+</html>
